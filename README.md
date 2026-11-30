@@ -5,7 +5,7 @@ Tokat Gaziosmanpaşa Üniversitesi
 
 ## Kurulum (GitHub Pages)
 
-1. Repoyu oluşturun: `wtmug-als12`
+1. Depoyu oluşturun: `wtmug-als12`
 2. Bu 4 dosyayı kök dizine yükleyin: `index.html`, `manifest.json`, `sw.js`, `icon.svg`
 3. **Settings → Pages → Source: Deploy from branch (main / root)**
 4. Yayın adresi: `https://kullaniciAdiniz.github.io/wtmug-als12/`
