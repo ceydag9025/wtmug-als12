@@ -567,7 +567,22 @@ $('#ocrYakala').addEventListener('click', async () => {
 
   c.width = v.videoWidth;
   c.height = v.videoHeight;
-  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  const ctx = c.getContext('2d');
+  ctx.drawImage(v, 0, 0, c.width, c.height);
+
+  // --- Ön işleme: gri ton + kontrast ---
+  try{
+    const img = ctx.getImageData(0, 0, c.width, c.height);
+    const d = img.data;
+    for(let i = 0; i < d.length; i += 4){
+      const g = 0.299*d[i] + 0.587*d[i+1] + 0.114*d[i+2];
+      const vv = g < 128 ? Math.max(0, g - 25) : Math.min(255, g + 25);
+      d[i] = d[i+1] = d[i+2] = vv;
+    }
+    ctx.putImageData(img, 0, 0);
+  }catch(e){ /* CORS vs. durumunda ham görüntüyle devam */ }
+  // --- ön işleme sonu ---
+
   kameraKapat();
   $('#ocrPanel').hidden = true;
 
@@ -600,31 +615,146 @@ $('#ocrYakala').addEventListener('click', async () => {
   }
 });
 
+/* ==================================================================
+   OCR METNİ AYIKLAMA — etiket tabanlı + heuristic (güncellendi)
+   ================================================================== */
 function metniAyikla(metin){
-  const satirlar = String(metin).split(/\r?\n/)
+  const ham = String(metin || '');
+
+  // 1) Okul numarası
+  let no = '';
+  const noBul = ham.match(/\b\d{6,12}\b/);
+  if(noBul) no = noBul[0];
+
+  // 2) Satırlar
+  const satirlar = ham.split(/\r?\n/)
     .map(s => s.replace(/\s+/g, ' ').trim())
     .filter(s => s.length >= 2);
 
-  let no = '';
-  const noBul = String(metin).match(/\b\d{5,12}\b/);
-  if(noBul) no = noBul[0];
+  // 3) Yardımcılar
+  function trUp(s){ return String(s).toLocaleUpperCase('tr-TR'); }
 
-  const adaylar = satirlar.filter(s =>
-    /^[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ\s\.]{3,}$/.test(s) && !/\d/.test(s)
-  );
-  adaylar.sort((a,b) => b.split(' ').length - a.split(' ').length);
+  function karsNorm(s){                        // etiket karşılaştırması için
+    return trUp(s)
+      .replace(/[İI]/g, 'I')
+      .replace(/[^A-ZÇĞŞÖÜ ]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
 
-  let ad = '', soyad = '';
-  const secili = adaylar[0] || '';
-  if(secili){
-    const kelimeler = secili.replace(/\./g, ' ').split(' ').filter(Boolean);
-    if(kelimeler.length >= 2){
-      ad = kelimeler.slice(0, -1).join(' ');
-      soyad = kelimeler[kelimeler.length - 1];
-    }else if(kelimeler.length === 1){
-      ad = kelimeler[0];
+  function sadeceHarf(s){                      // değere dönüştür
+    return trUp(s)
+      .replace(/[^A-ZÇĞİÖŞÜ\s\-]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .replace(/\s*-\s*/g, '-')
+      .trim();
+  }
+
+  const YASAK = new Set([
+    'TC','TURKIYE','CUMHURIYETI','KIMLIK','KARTI','KART',
+    'DOGUM','TARIHI','SERI','NO','NUMARASI','GECERLILIK',
+    'UZERINDE','YAZAN','IMZA','ANNE','BABA','UYRUK','CINSIYET',
+    'SOYAD','SOYADI','AD','ADI','AD SOYAD','ADI SOYADI',
+    'SURNAME','NAME','REPUBLIC','TURKEY','IDENTITY','CARD','BIRTH',
+    'DATE','VALID','SON','VERILIS','GECERLI','BOLUM','BOLUMU',
+    'OGRENCI','UNIVERSITE','UNIVERSITESI','FAKULTE','YUKSEKOKUL',
+    'PROGRAM','PROGRAMI','SINIF','OGRETIM'
+  ]);
+  function yasakMi(s){
+    const n = karsNorm(s);
+    return !n || YASAK.has(n);
+  }
+
+  // 4) Etikete göre değer bul
+  function etikettenBul(etiketler){
+    const sirali = [...etiketler].sort((a,b) => karsNorm(b).length - karsNorm(a).length);
+
+    for(let i = 0; i < satirlar.length; i++){
+      const orij = satirlar[i];
+      const n = karsNorm(orij);
+      if(!n) continue;
+
+      for(const et of sirali){
+        const en = karsNorm(et);
+        if(!en) continue;
+
+        // Durum A: etiket tek başına bir satırda → sonraki satır(lar) değer
+        if(n === en){
+          for(let j = i + 1; j < Math.min(i + 4, satirlar.length); j++){
+            if(/\d/.test(satirlar[j])) continue;
+            if(yasakMi(satirlar[j])) continue;
+            const d = sadeceHarf(satirlar[j]);
+            if(d && d.length >= 2 && d.split(' ').length <= 5) return d;
+          }
+        }
+
+        // Durum B: etiket + değer aynı satırda → "SOYADI: YILMAZ"
+        if(n.startsWith(en + ' ') || n.startsWith(en + ':')){
+          const etKelime = en.split(' ').length;
+          const orijKelimeler = orij.split(/\s+/);
+          if(orijKelimeler.length > etKelime){
+            let deger = orijKelimeler.slice(etKelime).join(' ');
+            deger = deger.replace(/^[:.\-]+/, '').trim();
+            const d = sadeceHarf(deger);
+            if(d && d.length >= 2 && !yasakMi(deger)) return d;
+          }
+        }
+      }
+    }
+    return '';
+  }
+
+  // 5) Önce etiketten dene
+  let soyad = etikettenBul(['SOYADI','SOYAD','SURNAME']);
+  let ad    = etikettenBul(['ADI','AD','NAME','ADI SOYADI','AD SOYAD']);
+
+  // 6) "ADI SOYADI" birleşik geldiyse ayır
+  if(ad && !soyad && ad.split(' ').length >= 2){
+    const k = ad.split(' ');
+    soyad = k.pop();
+    ad = k.join(' ');
+  }
+  if(soyad && !ad && soyad.split(' ').length >= 2){
+    const k = soyad.split(' ');
+    ad = k.shift();
+    soyad = k.join(' ');
+  }
+
+  // 7) Hâlâ eksikse heuristic ile tamamla
+  if(!ad || !soyad){
+    const benzersiz = [];
+    for(const s of satirlar){
+      if(/\d/.test(s)) continue;
+      if(yasakMi(s)) continue;
+      const h = sadeceHarf(s);
+      if(!h || h.length < 2) continue;
+      if(h.split(' ').length > 5) continue;
+      if((h.match(/[A-ZÇĞİÖŞÜ]/g) || []).length < 2) continue;
+      if(!benzersiz.includes(h)) benzersiz.push(h);
+    }
+
+    // Çok kelimeli satırlardan tamamla
+    if(!ad || !soyad){
+      for(const a of benzersiz){
+        const k = a.split(' ');
+        if(k.length >= 2 && k.length <= 4){
+          if(!ad) ad = k.slice(0, -1).join(' ');
+          if(!soyad) soyad = k[k.length - 1];
+          if(ad && soyad) break;
+        }
+      }
+    }
+    // Tek kelimelerden tamamla
+    if(!ad || !soyad){
+      const tekler = benzersiz.filter(a => a.split(' ').length === 1);
+      if(!ad && tekler[0]) ad = tekler[0];
+      if(!soyad){
+        const bul = tekler.find(t => t !== ad);
+        if(bul) soyad = bul;
+      }
     }
   }
+
   return { no, ad, soyad };
 }
 
