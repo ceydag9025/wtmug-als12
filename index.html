@@ -1,0 +1,834 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>NFC Yoklama</title>
+<meta name="description" content="NFC öğrenci kartı ile yoklama alan PWA" />
+<meta name="theme-color" content="#1e6fd9" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Yoklama" />
+<link rel="manifest" href="manifest.json" />
+<link rel="icon" href="icon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="icon.svg" />
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
+<style>
+  :root{
+    --bg:#eef2f8; --kart:#fff; --yazi:#16202c; --soluk:#5d6d7e;
+    --mavi:#1e6fd9; --mavi-k:#1556a8; --yesil:#0f8a5f; --kirmizi:#c62828;
+    --sari:#b7791f; --cizgi:#dce4ef;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;
+    background:var(--bg);color:var(--yazi);padding-bottom:84px;
+    -webkit-tap-highlight-color:transparent;
+  }
+  header{
+    position:sticky;top:0;z-index:10;display:flex;align-items:center;
+    justify-content:space-between;gap:10px;padding:14px 16px;
+    background:linear-gradient(135deg,#1e6fd9,#1556a8);color:#fff;
+    box-shadow:0 2px 10px rgba(0,0,0,.15);
+  }
+  header h1{font-size:17px;margin:0;font-weight:700;letter-spacing:.2px}
+  .rozet{font-size:11px;background:rgba(255,255,255,.22);padding:4px 9px;border-radius:999px;font-weight:600;white-space:nowrap}
+  .rozet.yesil{background:var(--yesil)}
+  .rozet.kirmizi{background:var(--kirmizi)}
+  main{padding:12px;max-width:820px;margin:0 auto}
+  .sekme{display:none}
+  .sekme.aktif{display:block}
+  .kart{background:var(--kart);border-radius:14px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px rgba(16,32,56,.08)}
+  .kart h2{font-size:15px;margin:0 0 12px;display:flex;align-items:center;gap:8px}
+  .alan{display:block;margin-bottom:10px;font-size:12px;font-weight:600;color:var(--soluk)}
+  select,input{width:100%;margin-top:6px;padding:11px 12px;border:1px solid var(--cizgi);border-radius:10px;font-size:15px;background:#fbfcfe;color:var(--yazi);font-family:inherit}
+  select:focus,input:focus{outline:2px solid #9dc1f3;border-color:var(--mavi)}
+  input[readonly]{background:#eef2f8;color:var(--soluk)}
+  button{font-family:inherit;font-size:14px;font-weight:600;border:0;border-radius:10px;padding:12px 14px;cursor:pointer}
+  .birincil{background:var(--mavi);color:#fff;flex:1}
+  .birincil:active{background:var(--mavi-k)}
+  .ikincil{background:#e8eef8;color:#1c3f6e}
+  .satir{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+  .satir>*{flex:1;min-width:0}
+  .ipucu{font-size:12px;color:var(--soluk);margin:10px 0 0;line-height:1.5}
+  .liste{list-style:none;margin:0;padding:0}
+  .liste li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--cizgi);font-size:14px}
+  .liste li:last-child{border-bottom:0}
+  .liste li.bos{color:var(--soluk);font-size:13px;justify-content:center}
+  .liste .no{display:inline-block;background:#e8eef8;color:#1c3f6e;border-radius:6px;padding:1px 6px;font-size:12px;font-weight:700}
+  .liste small{color:var(--soluk);font-size:11px}
+  button.sil{background:#fdecec;color:var(--kirmizi);padding:7px 10px;font-size:12px;flex:0 0 auto}
+  button.mini{background:#e8eef8;color:#1c3f6e;padding:7px 10px;font-size:12px;flex:0 0 auto}
+  .kaydir{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  table.matris{border-collapse:collapse;font-size:12px;width:100%;min-width:580px}
+  table.matris th,table.matris td{border:1px solid var(--cizgi);padding:6px 4px;text-align:center;white-space:nowrap}
+  table.matris th{background:#f2f6fc;font-weight:700;color:#1c3f6e}
+  table.matris td.sol,table.matris th.sol{text-align:left;padding-left:8px}
+  table.matris td.var{color:var(--yesil);font-weight:700}
+  table.matris td.yok{color:#c9d3e0}
+  table.matris td.toplam{font-weight:700;background:#f7fafd}
+  .tabbar{
+    position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;
+    border-top:1px solid var(--cizgi);z-index:20;
+    padding:6px 4px calc(6px + env(safe-area-inset-bottom));
+  }
+  .tabbtn{flex:1;background:none;border:0;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:17px;color:var(--soluk);padding:6px 0;border-radius:10px}
+  .tabbtn span{font-size:10px;font-weight:600}
+  .tabbtn.aktif{color:var(--mavi);background:#eef4fd}
+  .modal{position:fixed;inset:0;background:rgba(12,22,36,.55);display:flex;align-items:flex-end;justify-content:center;z-index:50}
+  .modal[hidden]{display:none}
+  .modal-icerik{background:#fff;width:100%;max-width:520px;border-radius:16px 16px 0 0;padding:18px;max-height:92vh;overflow:auto}
+  @media(min-width:600px){ .modal{align-items:center} .modal-icerik{border-radius:16px} }
+  #ocrVideo{width:100%;border-radius:12px;background:#000;margin-bottom:8px;max-height:42vh;object-fit:cover}
+  .durum{font-weight:600}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>📡 NFC Yoklama</h1>
+  <span id="nfcDurum" class="rozet">NFC kontrol ediliyor…</span>
+</header>
+
+<main>
+  <section id="tab-yoklama" class="sekme aktif">
+    <div class="kart">
+      <label class="alan">Ders<select id="yDers"></select></label>
+      <label class="alan">Hafta<select id="yHafta"></select></label>
+      <div class="satir">
+        <button id="btnTara" class="birincil">📡 Yoklama Al (NFC)</button>
+        <button id="btnDurdur" class="ikincil" hidden>Durdur</button>
+      </div>
+      <p id="yDurum" class="ipucu">Ders ve hafta seçip “Yoklama Al” butonuna basın, ardından öğrenci kartını telefonun arkasına okutun.</p>
+      <div class="satir">
+        <input id="testUid" placeholder="Test UID (örn. 04A1B2C3)" />
+        <button id="btnTest" class="ikincil">Kart Okut (test)</button>
+      </div>
+    </div>
+
+    <div class="kart">
+      <h2>Bu Hafta Gelenler <span id="gelenSayi" class="rozet yesil">0</span></h2>
+      <ul id="gelenListe" class="liste"></ul>
+    </div>
+  </section>
+
+  <section id="tab-rapor" class="sekme">
+    <div class="kart">
+      <label class="alan">Ders<select id="rDers"></select></label>
+      <div class="satir">
+        <button id="btnCsv" class="ikincil">⬇️ CSV indir</button>
+      </div>
+    </div>
+    <div class="kart">
+      <div class="kaydir"><table id="matris" class="matris"></table></div>
+      <p class="ipucu">✔ geldi &nbsp;•&nbsp; ✘ yok &nbsp;•&nbsp; · henüz işlenmemiş hafta</p>
+    </div>
+  </section>
+
+  <section id="tab-ogrenciler" class="sekme">
+    <div class="kart">
+      <label class="alan">Ders<select id="oDers"></select></label>
+    </div>
+    <div class="kart"><ul id="ogrListe" class="liste"></ul></div>
+  </section>
+
+  <section id="tab-ayarlar" class="sekme">
+    <div class="kart">
+      <h2>Dersler</h2>
+      <ul id="dersListe" class="liste"></ul>
+      <div class="satir">
+        <input id="yeniDers" placeholder="Yeni ders adı" />
+        <button id="btnDersEkle" class="birincil">Ekle</button>
+      </div>
+    </div>
+
+    <div class="kart">
+      <h2>Yedekleme</h2>
+      <div class="satir">
+        <button id="btnYedek" class="ikincil">Yedeği indir (JSON)</button>
+        <button id="btnYedekYukle" class="ikincil">Yedek yükle</button>
+      </div>
+      <input id="dosyaYukle" type="file" accept="application/json" hidden />
+      <p class="ipucu">Tüm veriler yalnızca bu cihazın localStorage alanında tutulur; internet gerekmez.</p>
+    </div>
+
+    <div class="kart">
+      <h2>Uygulama</h2>
+      <button id="btnKur" class="birincil" hidden>📲 Uygulamayı Yükle</button>
+      <p class="ipucu">Web NFC yalnızca <strong>Android + Chrome + HTTPS</strong> ortamında çalışır. iOS cihazlar Web NFC’yi desteklemez.</p>
+    </div>
+  </section>
+</main>
+
+<nav class="tabbar">
+  <button class="tabbtn aktif" data-tab="yoklama">📡<span>Yoklama</span></button>
+  <button class="tabbtn" data-tab="rapor">📊<span>Rapor</span></button>
+  <button class="tabbtn" data-tab="ogrenciler">👥<span>Öğrenciler</span></button>
+  <button class="tabbtn" data-tab="ayarlar">⚙️<span>Ayarlar</span></button>
+</nav>
+
+<div id="modal" class="modal" hidden>
+  <div class="modal-icerik">
+    <h2 style="margin:0 0 6px;font-size:17px">🆔 Kimlik Tanıtma</h2>
+    <p id="formNot" class="ipucu" style="margin-top:0"></p>
+
+    <label class="alan">Kart UID<input id="fUid" readonly /></label>
+    <label class="alan">Okul No<input id="fNo" inputmode="numeric" placeholder="örn. 2023123456" /></label>
+    <label class="alan">Ad<input id="fAd" placeholder="AD" /></label>
+    <label class="alan">Soyad<input id="fSoyad" placeholder="SOYAD" /></label>
+
+    <div class="satir">
+      <button id="btnOcr" class="ikincil">📷 Kimlik Kartını Tara (OCR)</button>
+    </div>
+
+    <div id="ocrPanel" hidden style="margin-top:10px">
+      <video id="ocrVideo" playsinline muted></video>
+      <canvas id="ocrCanvas" hidden></canvas>
+      <div class="satir">
+        <button id="ocrYakala" class="birincil">Yakala ve Oku</button>
+        <button id="ocrKapat" class="ikincil">Kamerayı Kapat</button>
+      </div>
+      <p id="ocrDurum" class="ipucu"></p>
+    </div>
+
+    <div class="satir" style="margin-top:16px">
+      <button id="btnKaydet" class="birincil">Kaydet ve Yoklamaya Ekle</button>
+      <button id="btnIptal" class="ikincil">İptal</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+'use strict';
+
+const HAFTA_SAYISI = 14;
+const K = { ders:'nfc12.dersler', ogr:'nfc12.ogrenciler', yok:'nfc12.yoklama', sec:'nfc12.secim' };
+
+const $  = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+
+function oku(k, vars){
+  try{ const v = localStorage.getItem(k); return v === null ? vars : JSON.parse(v); }
+  catch(e){ return vars; }
+}
+function yaz(k, v){
+  try{ localStorage.setItem(k, JSON.stringify(v)); }
+  catch(e){ alert('Kayıt hatası: ' + e.message); }
+}
+
+let dersler = oku(K.ders, null);
+if(!Array.isArray(dersler)){
+  dersler = [1,2,3,4,5].map(i => ({ id:'d'+i, ad:'Ders '+i }));
+  yaz(K.ders, dersler);
+}
+let ogrenciler = oku(K.ogr, []);
+let yoklama    = oku(K.yok, {});
+let secim      = oku(K.sec, { dersId:'', hafta:1 });
+
+if(!dersler.some(d => d.id === secim.dersId)) secim.dersId = dersler[0] ? dersler[0].id : '';
+if(!(secim.hafta >= 1 && secim.hafta <= HAFTA_SAYISI)) secim.hafta = 1;
+
+let raporDersId = secim.dersId;
+let ogrDersId   = secim.dersId;
+
+function esc(s){
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => (
+    {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]
+  ));
+}
+function uidNormalize(u){ return String(u || '').replace(/[^0-9a-fA-F]/g,'').toUpperCase(); }
+function dersAdi(id){ const d = dersler.find(x => x.id === id); return d ? d.ad : '(silinmiş ders)'; }
+function dersOgrencileri(id){ return ogrenciler.filter(o => o.dersId === id); }
+
+function kayitAl(dersId, uid){
+  if(!yoklama[dersId]) yoklama[dersId] = {};
+  if(!yoklama[dersId][uid]) yoklama[dersId][uid] = {};
+  return yoklama[dersId][uid];
+}
+
+let sesCtx = null;
+function bip(ok){
+  try{
+    sesCtx = sesCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if(sesCtx.state === 'suspended') sesCtx.resume();
+    const o = sesCtx.createOscillator(), g = sesCtx.createGain();
+    o.type = 'sine';
+    o.frequency.value = ok ? 950 : 240;
+    g.gain.value = 0.07;
+    o.connect(g); g.connect(sesCtx.destination);
+    o.start(); o.stop(sesCtx.currentTime + (ok ? 0.12 : 0.35));
+  }catch(e){}
+}
+function titresim(ms){ if(navigator.vibrate) navigator.vibrate(ms); }
+
+function selectDoldur(sel, seciliId){
+  sel.innerHTML = dersler.length
+    ? dersler.map(d => `<option value="${d.id}"${d.id === seciliId ? ' selected' : ''}>${esc(d.ad)}</option>`).join('')
+    : '<option value="">(Ders yok — Ayarlar’dan ekleyin)</option>';
+}
+function haftaDoldur(){
+  $('#yHafta').innerHTML = Array.from({length: HAFTA_SAYISI}, (_, i) =>
+    `<option value="${i+1}"${i+1 === secim.hafta ? ' selected' : ''}>${i+1}. Hafta</option>`
+  ).join('');
+}
+
+function gelenListesiCiz(){
+  const dersId = secim.dersId, hafta = Number(secim.hafta);
+  const gelenler = ogrenciler
+    .filter(o => o.dersId === dersId && yoklama[dersId] && yoklama[dersId][o.uid] && yoklama[dersId][o.uid][hafta] === true)
+    .sort((a,b) => String(a.no).localeCompare(String(b.no), 'tr', {numeric:true}));
+
+  $('#gelenSayi').textContent = gelenler.length;
+  $('#gelenListe').innerHTML = gelenler.length
+    ? gelenler.map(o => `<li>
+        <div><span class="no">${esc(o.no)}</span> <strong>${esc(o.ad)} ${esc(o.soyad)}</strong><br>
+        <small>UID: ${esc(o.uid)}</small></div>
+        <span style="color:var(--yesil);font-weight:700">✔</span>
+      </li>`).join('')
+    : '<li class="bos">Bu hafta henüz kimse okutmadı.</li>';
+}
+
+function raporCiz(){
+  const dersId = raporDersId;
+  const liste = dersOgrencileri(dersId)
+    .sort((a,b) => String(a.no).localeCompare(String(b.no), 'tr', {numeric:true}));
+
+  let html = '<thead><tr><th class="sol">No</th><th class="sol">Ad Soyad</th>';
+  for(let w = 1; w <= HAFTA_SAYISI; w++) html += `<th>${w}</th>`;
+  html += '<th>Toplam</th></tr></thead><tbody>';
+
+  if(!liste.length){
+    html += `<tr><td colspan="${HAFTA_SAYISI + 3}" style="padding:16px;color:#5d6d7e">Bu derste kayıtlı öğrenci yok.</td></tr>`;
+  }
+  for(const o of liste){
+    const kay = (yoklama[dersId] && yoklama[dersId][o.uid]) || {};
+    let toplam = 0;
+    html += `<tr><td class="sol">${esc(o.no)}</td><td class="sol">${esc(o.ad)} ${esc(o.soyad)}</td>`;
+    for(let w = 1; w <= HAFTA_SAYISI; w++){
+      const v = kay[w];
+      if(v === true) toplam++;
+      html += `<td class="${v === true ? 'var' : (v === false ? 'yok' : '')}">${v === true ? '✔' : (v === false ? '✘' : '·')}</td>`;
+    }
+    html += `<td class="toplam">${toplam}</td></tr>`;
+  }
+  html += '</tbody>';
+  $('#matris').innerHTML = html;
+}
+
+function ogrListeCiz(){
+  const dersId = ogrDersId;
+  const liste = dersOgrencileri(dersId)
+    .sort((a,b) => String(a.no).localeCompare(String(b.no), 'tr', {numeric:true}));
+
+  $('#ogrListe').innerHTML = liste.length
+    ? liste.map(o => {
+        const kay = (yoklama[dersId] && yoklama[dersId][o.uid]) || {};
+        const toplam = Object.keys(kay).filter(w => kay[w] === true).length;
+        return `<li data-uid="${esc(o.uid)}">
+          <div>
+            <span class="no">${esc(o.no)}</span> <strong>${esc(o.ad)} ${esc(o.soyad)}</strong><br>
+            <small>UID: ${esc(o.uid)} • Katılım: ${toplam}/${HAFTA_SAYISI}</small>
+          </div>
+          <button class="sil" data-uid="${esc(o.uid)}">Sil</button>
+        </li>`;
+      }).join('')
+    : '<li class="bos">Bu derste kayıtlı öğrenci yok.</li>';
+}
+
+function dersListeCiz(){
+  $('#dersListe').innerHTML = dersler.length
+    ? dersler.map(d => `<li data-id="${d.id}">
+        <input class="dersAd" value="${esc(d.ad)}" style="flex:1;margin:0" />
+        <button class="mini kaydetDers" data-id="${d.id}">Kaydet</button>
+        <button class="sil silDers" data-id="${d.id}">Sil</button>
+      </li>`).join('')
+    : '<li class="bos">Hiç ders yok.</li>';
+}
+
+function tumunuCiz(){
+  selectDoldur($('#yDers'), secim.dersId);
+  selectDoldur($('#rDers'), raporDersId);
+  selectDoldur($('#oDers'), ogrDersId);
+  haftaDoldur();
+  gelenListesiCiz();
+  raporCiz();
+  ogrListeCiz();
+  dersListeCiz();
+}
+
+function durumYaz(mesaj, tur){
+  const el = $('#yDurum');
+  el.textContent = mesaj;
+  el.className = 'ipucu durum';
+  el.style.color = tur === 'hata' ? '#c62828'
+                 : tur === 'ok'   ? '#0f8a5f'
+                 : tur === 'uyari'? '#b7791f' : '';
+}
+
+function tabAc(ad){
+  $$('.sekme').forEach(s => s.classList.toggle('aktif', s.id === 'tab-' + ad));
+  $$('.tabbtn').forEach(b => b.classList.toggle('aktif', b.dataset.tab === ad));
+  if(ad !== 'yoklama') taramaDurdur();
+  if(ad === 'rapor')      raporCiz();
+  if(ad === 'ogrenciler') ogrListeCiz();
+  if(ad === 'ayarlar')    dersListeCiz();
+  window.scrollTo({ top:0, behavior:'smooth' });
+}
+$$('.tabbtn').forEach(b => b.addEventListener('click', () => tabAc(b.dataset.tab)));
+
+let ndefReader = null;
+let taramaAktif = false;
+let nfcAbort = null;
+let formAcik = false;
+
+function nfcDestek(){ return 'NDEFReader' in window; }
+
+function nfcRozetGuncelle(){
+  const el = $('#nfcDurum');
+  if(nfcDestek()){
+    el.textContent = 'NFC hazır';
+    el.className = 'rozet';
+  }else{
+    el.textContent = 'NFC desteklenmiyor';
+    el.className = 'rozet kirmizi';
+  }
+}
+
+async function taramaBaslat(){
+  if(!secim.dersId){ durumYaz('Önce bir ders seçin.', 'hata'); return; }
+  if(!nfcDestek()){
+    durumYaz('Bu tarayıcı Web NFC desteklemiyor. Android + Chrome + HTTPS gerekir.', 'hata');
+    return;
+  }
+  if(taramaAktif) return;
+
+  try{
+    ndefReader = new NDEFReader();
+    ndefReader.onreading = ev => { try{ kartOkundu(ev.serialNumber); }catch(e){} };
+    ndefReader.onreadingerror = () => durumYaz('Kart okunamadı. Kartı tekrar okutun.', 'hata');
+
+    nfcAbort = new AbortController();
+    await ndefReader.scan({ signal: nfcAbort.signal });
+
+    taramaAktif = true;
+    $('#btnTara').hidden = true;
+    $('#btnDurdur').hidden = false;
+    $('#nfcDurum').textContent = 'NFC taranıyor…';
+    $('#nfcDurum').className = 'rozet yesil';
+    durumYaz('NFC taraması başladı. Öğrenci kartını telefonun arkasına yaklaştırın.', 'ok');
+  }catch(err){
+    durumYaz('NFC başlatılamadı: ' + err.message + ' (HTTPS ve NFC izinlerini kontrol edin.)', 'hata');
+  }
+}
+
+function taramaDurdur(){
+  if(!taramaAktif && !ndefReader) return;
+  taramaAktif = false;
+  try{ if(nfcAbort) nfcAbort.abort(); }catch(e){}
+  nfcAbort = null;
+  if(ndefReader){ try{ ndefReader.onreading = null; }catch(e){} }
+  ndefReader = null;
+  $('#btnTara').hidden = false;
+  $('#btnDurdur').hidden = true;
+  nfcRozetGuncelle();
+  durumYaz('NFC taraması durduruldu.', '');
+}
+
+function kartOkundu(uidRaw){
+  if(formAcik) return;
+  const uid = uidNormalize(uidRaw);
+  if(!uid) return;
+  if(!secim.dersId){ durumYaz('Önce bir ders seçin.', 'hata'); return; }
+
+  const dersId = secim.dersId;
+  const hafta  = Number(secim.hafta);
+  const kayitli = ogrenciler.find(o => o.dersId === dersId && o.uid === uid);
+
+  if(kayitli){
+    const kay = kayitAl(dersId, uid);
+    if(kay[hafta] === true){
+      bip(false); titresim([40,60,40]);
+      durumYaz(`⚠ ${kayitli.ad} ${kayitli.soyad} bu hafta zaten “Geldi” olarak işaretli.`, 'uyari');
+    }else{
+      kay[hafta] = true;
+      yaz(K.yok, yoklama);
+      bip(true); titresim(70);
+      durumYaz(`✔ ${kayitli.ad} ${kayitli.soyad} (${kayitli.no}) — Geldi`, 'ok');
+      gelenListesiCiz(); raporCiz(); ogrListeCiz();
+    }
+    return;
+  }
+
+  const diger = ogrenciler.find(o => o.uid === uid);
+  kimlikFormuAc(uid, diger);
+}
+
+function kimlikFormuAc(uid, diger){
+  formAcik = true;
+  $('#fUid').value    = uid;
+  $('#fNo').value     = diger ? diger.no : '';
+  $('#fAd').value     = diger ? diger.ad : '';
+  $('#fSoyad').value  = diger ? diger.soyad : '';
+  $('#formNot').textContent = diger
+    ? `Bu kart “${dersAdi(diger.dersId)}” dersinde ${diger.ad} ${diger.soyad} olarak kayıtlı. Bilgileri kontrol edip bu derse de ekleyebilirsiniz.`
+    : 'Bu kart bu derse kayıtlı değil. Bilgileri elle girin veya kimlik kartını tarayın.';
+  $('#ocrDurum').textContent = '';
+  $('#ocrPanel').hidden = true;
+  $('#modal').hidden = false;
+  bip(false); titresim(120);
+  setTimeout(() => $('#fNo').focus(), 80);
+}
+
+function formKapat(){
+  formAcik = false;
+  $('#modal').hidden = true;
+  kameraKapat();
+  $('#ocrPanel').hidden = true;
+}
+
+$('#btnIptal').addEventListener('click', () => {
+  formKapat();
+  durumYaz('Kimlik tanıtma iptal edildi. Kart tekrar okutulabilir.', '');
+});
+
+$('#btnKaydet').addEventListener('click', () => {
+  const uid   = $('#fUid').value;
+  const no    = $('#fNo').value.trim();
+  const ad    = $('#fAd').value.trim().toLocaleUpperCase('tr-TR');
+  const soyad = $('#fSoyad').value.trim().toLocaleUpperCase('tr-TR');
+
+  if(!no || !ad || !soyad){ alert('Okul No, Ad ve Soyadı alanları zorunludur.'); return; }
+  if(!secim.dersId){ alert('Ders seçili değil.'); return; }
+
+  const dersId = secim.dersId;
+  const hafta  = Number(secim.hafta);
+
+  if(ogrenciler.some(o => o.dersId === dersId && o.uid === uid)){
+    alert('Bu kart zaten bu derste kayıtlı.');
+    return;
+  }
+
+  ogrenciler.push({ uid, dersId, no, ad, soyad, kayitTarihi:new Date().toISOString() });
+  yaz(K.ogr, ogrenciler);
+
+  const kay = {};
+  for(let w = 1; w <= HAFTA_SAYISI; w++){
+    kay[w] = (w < hafta) ? false : (w === hafta ? true : null);
+  }
+  if(!yoklama[dersId]) yoklama[dersId] = {};
+  yoklama[dersId][uid] = kay;
+  yaz(K.yok, yoklama);
+
+  formKapat();
+  durumYaz(`🆕 ${ad} ${soyad} kaydedildi ve ${hafta}. hafta “Geldi” işaretlendi. (1-${hafta-1}. haftalar “Yok”)`, 'ok');
+  gelenListesiCiz(); raporCiz(); ogrListeCiz();
+});
+
+let ocrAkis = null;
+
+function kameraKapat(){
+  if(ocrAkis){ ocrAkis.getTracks().forEach(t => t.stop()); ocrAkis = null; }
+  const v = $('#ocrVideo');
+  if(v) v.srcObject = null;
+}
+
+$('#btnOcr').addEventListener('click', async () => {
+  $('#ocrPanel').hidden = false;
+  $('#ocrDurum').textContent = 'Kamera açılıyor…';
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    $('#ocrDurum').textContent = 'Bu tarayıcı kamerayı desteklemiyor. Bilgileri elle girin.';
+    return;
+  }
+  try{
+    ocrAkis = await navigator.mediaDevices.getUserMedia({
+      video:{ facingMode:{ ideal:'environment' }, width:{ ideal:1920 }, height:{ ideal:1080 } },
+      audio:false
+    });
+    const v = $('#ocrVideo');
+    v.srcObject = ocrAkis;
+    await v.play();
+    $('#ocrDurum').textContent = 'Kimliği çerçeveye yerleştirip “Yakala ve Oku” butonuna basın.';
+  }catch(e){
+    $('#ocrDurum').textContent = 'Kamera açılamadı: ' + e.message + ' (HTTPS ve kamera izni gerekir.)';
+  }
+});
+
+$('#ocrKapat').addEventListener('click', () => {
+  kameraKapat();
+  $('#ocrPanel').hidden = true;
+});
+
+$('#ocrYakala').addEventListener('click', async () => {
+  const v = $('#ocrVideo'), c = $('#ocrCanvas');
+  if(!v.videoWidth){ $('#ocrDurum').textContent = 'Kamera henüz hazır değil.'; return; }
+
+  c.width = v.videoWidth;
+  c.height = v.videoHeight;
+  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  kameraKapat();
+  $('#ocrPanel').hidden = true;
+
+  if(typeof Tesseract === 'undefined'){
+    $('#ocrDurum').textContent = 'OCR kütüphanesi yüklenemedi (ilk kullanımda internet gerekir). Bilgileri elle girin.';
+    return;
+  }
+
+  $('#ocrDurum').textContent = 'Metin okunuyor…';
+  try{
+    const sonuc = await Tesseract.recognize(c, 'tur', {
+      logger: m => {
+        if(m.status === 'recognizing text'){
+          $('#ocrDurum').textContent = 'Metin okunuyor… %' + Math.round(m.progress * 100);
+        }
+      }
+    });
+    const metin = (sonuc && sonuc.data && sonuc.data.text) || '';
+    const bilgi = metniAyikla(metin);
+
+    if(bilgi.no)    $('#fNo').value    = bilgi.no;
+    if(bilgi.ad)    $('#fAd').value    = bilgi.ad;
+    if(bilgi.soyad) $('#fSoyad').value = bilgi.soyad;
+
+    $('#ocrDurum').textContent = (bilgi.no || bilgi.ad || bilgi.soyad)
+      ? 'Bilgiler dolduruldu, lütfen kontrol edin.'
+      : 'Metin bulunamadı. Daha iyi ışıkta tekrar deneyin veya elle girin.';
+  }catch(e){
+    $('#ocrDurum').textContent = 'OCR hatası: ' + e.message;
+  }
+});
+
+function metniAyikla(metin){
+  const satirlar = String(metin).split(/\r?\n/)
+    .map(s => s.replace(/\s+/g, ' ').trim())
+    .filter(s => s.length >= 2);
+
+  let no = '';
+  const noBul = String(metin).match(/\b\d{5,12}\b/);
+  if(noBul) no = noBul[0];
+
+  const adaylar = satirlar.filter(s =>
+    /^[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ\s\.]{3,}$/.test(s) && !/\d/.test(s)
+  );
+  adaylar.sort((a,b) => b.split(' ').length - a.split(' ').length);
+
+  let ad = '', soyad = '';
+  const secili = adaylar[0] || '';
+  if(secili){
+    const kelimeler = secili.replace(/\./g, ' ').split(' ').filter(Boolean);
+    if(kelimeler.length >= 2){
+      ad = kelimeler.slice(0, -1).join(' ');
+      soyad = kelimeler[kelimeler.length - 1];
+    }else if(kelimeler.length === 1){
+      ad = kelimeler[0];
+    }
+  }
+  return { no, ad, soyad };
+}
+
+$('#yDers').addEventListener('change', e => {
+  secim.dersId = e.target.value;
+  yaz(K.sec, secim);
+  gelenListesiCiz();
+});
+$('#yHafta').addEventListener('change', e => {
+  secim.hafta = Number(e.target.value);
+  yaz(K.sec, secim);
+  gelenListesiCiz();
+});
+$('#btnTara').addEventListener('click', taramaBaslat);
+$('#btnDurdur').addEventListener('click', taramaDurdur);
+
+$('#btnTest').addEventListener('click', () => {
+  const uid = $('#testUid').value.trim();
+  if(!uid){ alert('Test için bir UID girin (örn. 04A1B2C3)'); return; }
+  kartOkundu(uid);
+  $('#testUid').value = '';
+});
+$('#testUid').addEventListener('keydown', e => {
+  if(e.key === 'Enter') $('#btnTest').click();
+});
+
+$('#rDers').addEventListener('change', e => {
+  raporDersId = e.target.value;
+  raporCiz();
+});
+
+function dosyaIndir(blob, ad){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = ad;
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 500);
+}
+
+$('#btnCsv').addEventListener('click', () => {
+  const dersId = raporDersId;
+  if(!dersId){ alert('Ders seçin.'); return; }
+  const liste = dersOgrencileri(dersId)
+    .sort((a,b) => String(a.no).localeCompare(String(b.no), 'tr', {numeric:true}));
+
+  const basliklar = ['No','Ad Soyad'];
+  for(let w = 1; w <= HAFTA_SAYISI; w++) basliklar.push('H' + w);
+  basliklar.push('Toplam');
+
+  const satirlar = [basliklar];
+  for(const o of liste){
+    const kay = (yoklama[dersId] && yoklama[dersId][o.uid]) || {};
+    const satir = [o.no, o.ad + ' ' + o.soyad];
+    let toplam = 0;
+    for(let w = 1; w <= HAFTA_SAYISI; w++){
+      if(kay[w] === true){ satir.push('1'); toplam++; }
+      else if(kay[w] === false){ satir.push('0'); }
+      else { satir.push(''); }
+    }
+    satir.push(toplam);
+    satirlar.push(satir);
+  }
+
+  const csv = '\uFEFF' + satirlar.map(r => r.join(';')).join('\r\n');
+  dosyaIndir(new Blob([csv], { type:'text/csv;charset=utf-8' }), 'yoklama-' + dersId + '.csv');
+});
+
+$('#oDers').addEventListener('change', e => {
+  ogrDersId = e.target.value;
+  ogrListeCiz();
+});
+
+$('#ogrListe').addEventListener('click', e => {
+  const btn = e.target.closest('button.sil');
+  if(!btn) return;
+  const uid = btn.dataset.uid;
+  const ogr = ogrenciler.find(o => o.dersId === ogrDersId && o.uid === uid);
+  if(!ogr) return;
+  if(!confirm(`${ogr.ad} ${ogr.soyad} bu dersten silinsin mi? (Yoklama kayıtları da silinir.)`)) return;
+
+  ogrenciler = ogrenciler.filter(o => !(o.dersId === ogrDersId && o.uid === uid));
+  yaz(K.ogr, ogrenciler);
+  if(yoklama[ogrDersId]) delete yoklama[ogrDersId][uid];
+  yaz(K.yok, yoklama);
+
+  ogrListeCiz(); raporCiz(); gelenListesiCiz();
+});
+
+$('#dersListe').addEventListener('click', e => {
+  const kaydetBtn = e.target.closest('button.kaydetDers');
+  const silBtn    = e.target.closest('button.silDers');
+  const li        = e.target.closest('li[data-id]');
+  if(!li) return;
+  const id = li.dataset.id;
+
+  if(kaydetBtn){
+    const yeniAd = li.querySelector('.dersAd').value.trim();
+    if(!yeniAd){ alert('Ders adı boş olamaz.'); return; }
+    const d = dersler.find(x => x.id === id);
+    if(d){ d.ad = yeniAd; yaz(K.ders, dersler); }
+    tumunuCiz();
+    alert('Ders adı güncellendi.');
+  }
+
+  if(silBtn){
+    const d = dersler.find(x => x.id === id);
+    if(!d) return;
+    const ogrSayi = dersOgrencileri(id).length;
+    if(!confirm(`“${d.ad}” dersi silinsin mi?\nBu dersteki ${ogrSayi} öğrenci ve tüm yoklama kayıtları da silinecek.`)) return;
+
+    dersler = dersler.filter(x => x.id !== id);
+    ogrenciler = ogrenciler.filter(o => o.dersId !== id);
+    delete yoklama[id];
+
+    if(secim.dersId === id) secim.dersId = dersler[0] ? dersler[0].id : '';
+    if(raporDersId === id) raporDersId = secim.dersId;
+    if(ogrDersId === id)   ogrDersId   = secim.dersId;
+
+    yaz(K.ders, dersler); yaz(K.ogr, ogrenciler); yaz(K.yok, yoklama); yaz(K.sec, secim);
+    tumunuCiz();
+  }
+});
+
+$('#btnDersEkle').addEventListener('click', () => {
+  const ad = $('#yeniDers').value.trim();
+  if(!ad){ alert('Ders adı girin.'); return; }
+  const id = 'd' + Date.now().toString(36);
+  dersler.push({ id, ad });
+  yaz(K.ders, dersler);
+  $('#yeniDers').value = '';
+  tumunuCiz();
+});
+
+$('#btnYedek').addEventListener('click', () => {
+  const veri = { dersler, ogrenciler, yoklama, tarih:new Date().toISOString(), surum:1 };
+  dosyaIndir(
+    new Blob([JSON.stringify(veri, null, 2)], { type:'application/json' }),
+    'nfc-yoklama-yedek-' + new Date().toISOString().slice(0,10) + '.json'
+  );
+});
+
+$('#btnYedekYukle').addEventListener('click', () => $('#dosyaYukle').click());
+
+$('#dosyaYukle').addEventListener('change', e => {
+  const dosya = e.target.files && e.target.files[0];
+  if(!dosya) return;
+  const okuyucu = new FileReader();
+  okuyucu.onload = () => {
+    try{
+      const v = JSON.parse(okuyucu.result);
+      if(!Array.isArray(v.dersler) || !Array.isArray(v.ogrenciler) || typeof v.yoklama !== 'object'){
+        throw new Error('Geçersiz yedek dosyası.');
+      }
+      if(!confirm('Mevcut tüm veriler yedekle değiştirilecek. Devam edilsin mi?')) return;
+
+      dersler    = v.dersler;
+      ogrenciler = v.ogrenciler;
+      yoklama    = v.yoklama;
+
+      if(!dersler.some(d => d.id === secim.dersId)) secim.dersId = dersler[0] ? dersler[0].id : '';
+      raporDersId = secim.dersId;
+      ogrDersId   = secim.dersId;
+
+      yaz(K.ders, dersler); yaz(K.ogr, ogrenciler); yaz(K.yok, yoklama); yaz(K.sec, secim);
+      tumunuCiz();
+      alert('Yedek geri yüklendi.');
+    }catch(err){
+      alert('Yedek yüklenemedi: ' + err.message);
+    }finally{
+      e.target.value = '';
+    }
+  };
+  okuyucu.readAsText(dosya);
+});
+
+let kurulumIstegi = null;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  kurulumIstegi = e;
+  $('#btnKur').hidden = false;
+});
+$('#btnKur').addEventListener('click', async () => {
+  if(!kurulumIstegi) return;
+  kurulumIstegi.prompt();
+  await kurulumIstegi.userChoice;
+  kurulumIstegi = null;
+  $('#btnKur').hidden = true;
+});
+window.addEventListener('appinstalled', () => { $('#btnKur').hidden = true; });
+
+if('serviceWorker' in navigator){
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(err => console.warn('SW kaydı başarısız:', err));
+  });
+}
+
+tumunuCiz();
+nfcRozetGuncelle();
+
+if(!nfcDestek()){
+  durumYaz('Bu cihaz/tarayıcı Web NFC desteklemiyor. Uygulamayı Android Chrome üzerinde, HTTPS ile açın. (Test için aşağıdaki “Kart Okut (test)” alanını kullanabilirsiniz.)', 'uyari');
+}
+
+})();
+</script>
+</body>
+</html>
