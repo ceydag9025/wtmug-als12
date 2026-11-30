@@ -176,8 +176,7 @@
 
     <label class="alan">Kart UID<input id="fUid" readonly /></label>
     <label class="alan">Okul No<input id="fNo" inputmode="numeric" placeholder="örn. 2023123456" /></label>
-    <label class="alan">Ad<input id="fAd" placeholder="AD" /></label>
-    <label class="alan">Soyad<input id="fSoyad" placeholder="SOYAD" /></label>
+    <label class="alan">Ad Soyad<input id="fAdSoyad" placeholder="AD SOYAD" autocomplete="off" /></label>
 
     <div class="satir">
       <button id="btnOcr" class="ikincil">📷 Kimlik Kartını Tara (OCR)</button>
@@ -234,6 +233,7 @@ if(!(secim.hafta >= 1 && secim.hafta <= HAFTA_SAYISI)) secim.hafta = 1;
 let raporDersId = secim.dersId;
 let ogrDersId   = secim.dersId;
 
+/* ---------- yardımcılar ---------- */
 function esc(s){
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => (
     {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]
@@ -242,6 +242,23 @@ function esc(s){
 function uidNormalize(u){ return String(u || '').replace(/[^0-9a-fA-F]/g,'').toUpperCase(); }
 function dersAdi(id){ const d = dersler.find(x => x.id === id); return d ? d.ad : '(silinmiş ders)'; }
 function dersOgrencileri(id){ return ogrenciler.filter(o => o.dersId === id); }
+
+/** Öğrenci kaydındaki ad+soyad bilgisini tek metinde birleştirir */
+function tamAd(o){
+  if(!o) return '';
+  const ad = String(o.ad || '').trim();
+  const soyad = String(o.soyad || '').trim();
+  return (ad + ' ' + soyad).trim();
+}
+
+/** Bir "Ad Soyad" metnini {ad, soyad} olarak ayırır */
+function adSoyadAyir(metin){
+  const parcalar = String(metin || '').trim().split(/\s+/).filter(Boolean);
+  if(parcalar.length === 0) return { ad:'', soyad:'' };
+  if(parcalar.length === 1) return { ad:parcalar[0], soyad:'' };
+  const soyad = parcalar.pop();
+  return { ad:parcalar.join(' '), soyad };
+}
 
 function kayitAl(dersId, uid){
   if(!yoklama[dersId]) yoklama[dersId] = {};
@@ -284,7 +301,7 @@ function gelenListesiCiz(){
   $('#gelenSayi').textContent = gelenler.length;
   $('#gelenListe').innerHTML = gelenler.length
     ? gelenler.map(o => `<li>
-        <div><span class="no">${esc(o.no)}</span> <strong>${esc(o.ad)} ${esc(o.soyad)}</strong><br>
+        <div><span class="no">${esc(o.no)}</span> <strong>${esc(tamAd(o))}</strong><br>
         <small>UID: ${esc(o.uid)}</small></div>
         <span style="color:var(--yesil);font-weight:700">✔</span>
       </li>`).join('')
@@ -306,7 +323,7 @@ function raporCiz(){
   for(const o of liste){
     const kay = (yoklama[dersId] && yoklama[dersId][o.uid]) || {};
     let toplam = 0;
-    html += `<tr><td class="sol">${esc(o.no)}</td><td class="sol">${esc(o.ad)} ${esc(o.soyad)}</td>`;
+    html += `<tr><td class="sol">${esc(o.no)}</td><td class="sol">${esc(tamAd(o))}</td>`;
     for(let w = 1; w <= HAFTA_SAYISI; w++){
       const v = kay[w];
       if(v === true) toplam++;
@@ -329,7 +346,7 @@ function ogrListeCiz(){
         const toplam = Object.keys(kay).filter(w => kay[w] === true).length;
         return `<li data-uid="${esc(o.uid)}">
           <div>
-            <span class="no">${esc(o.no)}</span> <strong>${esc(o.ad)} ${esc(o.soyad)}</strong><br>
+            <span class="no">${esc(o.no)}</span> <strong>${esc(tamAd(o))}</strong><br>
             <small>UID: ${esc(o.uid)} • Katılım: ${toplam}/${HAFTA_SAYISI}</small>
           </div>
           <button class="sil" data-uid="${esc(o.uid)}">Sil</button>
@@ -379,6 +396,7 @@ function tabAc(ad){
 }
 $$('.tabbtn').forEach(b => b.addEventListener('click', () => tabAc(b.dataset.tab)));
 
+/* ---------- NFC ---------- */
 let ndefReader = null;
 let taramaAktif = false;
 let nfcAbort = null;
@@ -451,12 +469,12 @@ function kartOkundu(uidRaw){
     const kay = kayitAl(dersId, uid);
     if(kay[hafta] === true){
       bip(false); titresim([40,60,40]);
-      durumYaz(`⚠ ${kayitli.ad} ${kayitli.soyad} bu hafta zaten “Geldi” olarak işaretli.`, 'uyari');
+      durumYaz(`⚠ ${tamAd(kayitli)} bu hafta zaten “Geldi” olarak işaretli.`, 'uyari');
     }else{
       kay[hafta] = true;
       yaz(K.yok, yoklama);
       bip(true); titresim(70);
-      durumYaz(`✔ ${kayitli.ad} ${kayitli.soyad} (${kayitli.no}) — Geldi`, 'ok');
+      durumYaz(`✔ ${tamAd(kayitli)} (${kayitli.no}) — Geldi`, 'ok');
       gelenListesiCiz(); raporCiz(); ogrListeCiz();
     }
     return;
@@ -466,14 +484,14 @@ function kartOkundu(uidRaw){
   kimlikFormuAc(uid, diger);
 }
 
+/* ---------- Kimlik Tanıtma Formu ---------- */
 function kimlikFormuAc(uid, diger){
   formAcik = true;
-  $('#fUid').value    = uid;
-  $('#fNo').value     = diger ? diger.no : '';
-  $('#fAd').value     = diger ? diger.ad : '';
-  $('#fSoyad').value  = diger ? diger.soyad : '';
+  $('#fUid').value      = uid;
+  $('#fNo').value       = diger ? diger.no : '';
+  $('#fAdSoyad').value  = diger ? tamAd(diger) : '';
   $('#formNot').textContent = diger
-    ? `Bu kart “${dersAdi(diger.dersId)}” dersinde ${diger.ad} ${diger.soyad} olarak kayıtlı. Bilgileri kontrol edip bu derse de ekleyebilirsiniz.`
+    ? `Bu kart “${dersAdi(diger.dersId)}” dersinde ${tamAd(diger)} olarak kayıtlı. Bilgileri kontrol edip bu derse de ekleyebilirsiniz.`
     : 'Bu kart bu derse kayıtlı değil. Bilgileri elle girin veya kimlik kartını tarayın.';
   $('#ocrDurum').textContent = '';
   $('#ocrPanel').hidden = true;
@@ -495,12 +513,11 @@ $('#btnIptal').addEventListener('click', () => {
 });
 
 $('#btnKaydet').addEventListener('click', () => {
-  const uid   = $('#fUid').value;
-  const no    = $('#fNo').value.trim();
-  const ad    = $('#fAd').value.trim().toLocaleUpperCase('tr-TR');
-  const soyad = $('#fSoyad').value.trim().toLocaleUpperCase('tr-TR');
+  const uid       = $('#fUid').value;
+  const no        = $('#fNo').value.trim();
+  const adSoyad   = $('#fAdSoyad').value.trim().toLocaleUpperCase('tr-TR');
 
-  if(!no || !ad || !soyad){ alert('Okul No, Ad ve Soyadı alanları zorunludur.'); return; }
+  if(!no || !adSoyad){ alert('Okul No ve Ad Soyad alanları zorunludur.'); return; }
   if(!secim.dersId){ alert('Ders seçili değil.'); return; }
 
   const dersId = secim.dersId;
@@ -511,7 +528,12 @@ $('#btnKaydet').addEventListener('click', () => {
     return;
   }
 
-  ogrenciler.push({ uid, dersId, no, ad, soyad, kayitTarihi:new Date().toISOString() });
+  const { ad, soyad } = adSoyadAyir(adSoyad);
+
+  ogrenciler.push({
+    uid, dersId, no, ad, soyad,
+    kayitTarihi:new Date().toISOString()
+  });
   yaz(K.ogr, ogrenciler);
 
   const kay = {};
@@ -523,10 +545,11 @@ $('#btnKaydet').addEventListener('click', () => {
   yaz(K.yok, yoklama);
 
   formKapat();
-  durumYaz(`🆕 ${ad} ${soyad} kaydedildi ve ${hafta}. hafta “Geldi” işaretlendi. (1-${hafta-1}. haftalar “Yok”)`, 'ok');
+  durumYaz(`🆕 ${adSoyad} kaydedildi ve ${hafta}. hafta “Geldi” işaretlendi. (1-${hafta-1}. haftalar “Yok”)`, 'ok');
   gelenListesiCiz(); raporCiz(); ogrListeCiz();
 });
 
+/* ---------- OCR ---------- */
 let ocrAkis = null;
 
 function kameraKapat(){
@@ -570,7 +593,7 @@ $('#ocrYakala').addEventListener('click', async () => {
   const ctx = c.getContext('2d');
   ctx.drawImage(v, 0, 0, c.width, c.height);
 
-  // --- Ön işleme: gri ton + kontrast ---
+  // Gri ton + kontrast ön işlemesi
   try{
     const img = ctx.getImageData(0, 0, c.width, c.height);
     const d = img.data;
@@ -580,8 +603,7 @@ $('#ocrYakala').addEventListener('click', async () => {
       d[i] = d[i+1] = d[i+2] = vv;
     }
     ctx.putImageData(img, 0, 0);
-  }catch(e){ /* CORS vs. durumunda ham görüntüyle devam */ }
-  // --- ön işleme sonu ---
+  }catch(e){ /* CORS vs. */ }
 
   kameraKapat();
   $('#ocrPanel').hidden = true;
@@ -603,11 +625,10 @@ $('#ocrYakala').addEventListener('click', async () => {
     const metin = (sonuc && sonuc.data && sonuc.data.text) || '';
     const bilgi = metniAyikla(metin);
 
-    if(bilgi.no)    $('#fNo').value    = bilgi.no;
-    if(bilgi.ad)    $('#fAd').value    = bilgi.ad;
-    if(bilgi.soyad) $('#fSoyad').value = bilgi.soyad;
+    if(bilgi.no)      $('#fNo').value      = bilgi.no;
+    if(bilgi.adSoyad) $('#fAdSoyad').value = bilgi.adSoyad;
 
-    $('#ocrDurum').textContent = (bilgi.no || bilgi.ad || bilgi.soyad)
+    $('#ocrDurum').textContent = (bilgi.no || bilgi.adSoyad)
       ? 'Bilgiler dolduruldu, lütfen kontrol edin.'
       : 'Metin bulunamadı. Daha iyi ışıkta tekrar deneyin veya elle girin.';
   }catch(e){
@@ -616,25 +637,23 @@ $('#ocrYakala').addEventListener('click', async () => {
 });
 
 /* ==================================================================
-   OCR METNİ AYIKLAMA — etiket tabanlı + heuristic (güncellendi)
+   OCR METNİNİ AYIKLA — etiket tabanlı + heuristic
+   Dönüş: { no, adSoyad }
    ================================================================== */
 function metniAyikla(metin){
   const ham = String(metin || '');
 
-  // 1) Okul numarası
   let no = '';
   const noBul = ham.match(/\b\d{6,12}\b/);
   if(noBul) no = noBul[0];
 
-  // 2) Satırlar
   const satirlar = ham.split(/\r?\n/)
     .map(s => s.replace(/\s+/g, ' ').trim())
     .filter(s => s.length >= 2);
 
-  // 3) Yardımcılar
   function trUp(s){ return String(s).toLocaleUpperCase('tr-TR'); }
 
-  function karsNorm(s){                        // etiket karşılaştırması için
+  function karsNorm(s){
     return trUp(s)
       .replace(/[İI]/g, 'I')
       .replace(/[^A-ZÇĞŞÖÜ ]/g, ' ')
@@ -642,7 +661,7 @@ function metniAyikla(metin){
       .trim();
   }
 
-  function sadeceHarf(s){                      // değere dönüştür
+  function sadeceHarf(s){
     return trUp(s)
       .replace(/[^A-ZÇĞİÖŞÜ\s\-]/g, ' ')
       .replace(/\s+/g, ' ')
@@ -665,7 +684,6 @@ function metniAyikla(metin){
     return !n || YASAK.has(n);
   }
 
-  // 4) Etikete göre değer bul
   function etikettenBul(etiketler){
     const sirali = [...etiketler].sort((a,b) => karsNorm(b).length - karsNorm(a).length);
 
@@ -678,7 +696,7 @@ function metniAyikla(metin){
         const en = karsNorm(et);
         if(!en) continue;
 
-        // Durum A: etiket tek başına bir satırda → sonraki satır(lar) değer
+        // A) Etiket tek başına satırda → sonraki satır(lar) değer
         if(n === en){
           for(let j = i + 1; j < Math.min(i + 4, satirlar.length); j++){
             if(/\d/.test(satirlar[j])) continue;
@@ -688,7 +706,7 @@ function metniAyikla(metin){
           }
         }
 
-        // Durum B: etiket + değer aynı satırda → "SOYADI: YILMAZ"
+        // B) Etiket + değer aynı satırda → "SOYADI: YILMAZ"
         if(n.startsWith(en + ' ') || n.startsWith(en + ':')){
           const etKelime = en.split(' ').length;
           const orijKelimeler = orij.split(/\s+/);
@@ -704,11 +722,10 @@ function metniAyikla(metin){
     return '';
   }
 
-  // 5) Önce etiketten dene
   let soyad = etikettenBul(['SOYADI','SOYAD','SURNAME']);
   let ad    = etikettenBul(['ADI','AD','NAME','ADI SOYADI','AD SOYAD']);
 
-  // 6) "ADI SOYADI" birleşik geldiyse ayır
+  // Birleşik "ADI SOYADI" → ad + soyad ayrımı
   if(ad && !soyad && ad.split(' ').length >= 2){
     const k = ad.split(' ');
     soyad = k.pop();
@@ -720,7 +737,7 @@ function metniAyikla(metin){
     soyad = k.join(' ');
   }
 
-  // 7) Hâlâ eksikse heuristic ile tamamla
+  // Hâlâ eksikse heuristic
   if(!ad || !soyad){
     const benzersiz = [];
     for(const s of satirlar){
@@ -733,7 +750,6 @@ function metniAyikla(metin){
       if(!benzersiz.includes(h)) benzersiz.push(h);
     }
 
-    // Çok kelimeli satırlardan tamamla
     if(!ad || !soyad){
       for(const a of benzersiz){
         const k = a.split(' ');
@@ -744,7 +760,6 @@ function metniAyikla(metin){
         }
       }
     }
-    // Tek kelimelerden tamamla
     if(!ad || !soyad){
       const tekler = benzersiz.filter(a => a.split(' ').length === 1);
       if(!ad && tekler[0]) ad = tekler[0];
@@ -755,9 +770,11 @@ function metniAyikla(metin){
     }
   }
 
-  return { no, ad, soyad };
+  const adSoyad = ((ad || '') + ' ' + (soyad || '')).trim();
+  return { no, adSoyad };
 }
 
+/* ---------- Yoklama sekmesi ---------- */
 $('#yDers').addEventListener('change', e => {
   secim.dersId = e.target.value;
   yaz(K.sec, secim);
@@ -781,6 +798,7 @@ $('#testUid').addEventListener('keydown', e => {
   if(e.key === 'Enter') $('#btnTest').click();
 });
 
+/* ---------- Rapor ---------- */
 $('#rDers').addEventListener('change', e => {
   raporDersId = e.target.value;
   raporCiz();
@@ -807,7 +825,7 @@ $('#btnCsv').addEventListener('click', () => {
   const satirlar = [basliklar];
   for(const o of liste){
     const kay = (yoklama[dersId] && yoklama[dersId][o.uid]) || {};
-    const satir = [o.no, o.ad + ' ' + o.soyad];
+    const satir = [o.no, tamAd(o)];
     let toplam = 0;
     for(let w = 1; w <= HAFTA_SAYISI; w++){
       if(kay[w] === true){ satir.push('1'); toplam++; }
@@ -822,6 +840,7 @@ $('#btnCsv').addEventListener('click', () => {
   dosyaIndir(new Blob([csv], { type:'text/csv;charset=utf-8' }), 'yoklama-' + dersId + '.csv');
 });
 
+/* ---------- Öğrenciler ---------- */
 $('#oDers').addEventListener('change', e => {
   ogrDersId = e.target.value;
   ogrListeCiz();
@@ -833,7 +852,7 @@ $('#ogrListe').addEventListener('click', e => {
   const uid = btn.dataset.uid;
   const ogr = ogrenciler.find(o => o.dersId === ogrDersId && o.uid === uid);
   if(!ogr) return;
-  if(!confirm(`${ogr.ad} ${ogr.soyad} bu dersten silinsin mi? (Yoklama kayıtları da silinir.)`)) return;
+  if(!confirm(`${tamAd(ogr)} bu dersten silinsin mi? (Yoklama kayıtları da silinir.)`)) return;
 
   ogrenciler = ogrenciler.filter(o => !(o.dersId === ogrDersId && o.uid === uid));
   yaz(K.ogr, ogrenciler);
@@ -843,6 +862,7 @@ $('#ogrListe').addEventListener('click', e => {
   ogrListeCiz(); raporCiz(); gelenListesiCiz();
 });
 
+/* ---------- Ayarlar ---------- */
 $('#dersListe').addEventListener('click', e => {
   const kaydetBtn = e.target.closest('button.kaydetDers');
   const silBtn    = e.target.closest('button.silDers');
@@ -930,6 +950,7 @@ $('#dosyaYukle').addEventListener('change', e => {
   okuyucu.readAsText(dosya);
 });
 
+/* ---------- PWA kurulum ---------- */
 let kurulumIstegi = null;
 window.addEventListener('beforeinstallprompt', e => {
   e.preventDefault();
